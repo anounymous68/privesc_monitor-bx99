@@ -7,7 +7,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue?logo=python)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Build](https://img.shields.io/badge/build-passing-brightgreen)](#)
+[![CI](https://github.com/mostafatamime99/ARGUS_privesc_monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/mostafatamime99/ARGUS_privesc_monitor/actions/workflows/ci.yml)
 
 ---
 
@@ -1023,7 +1023,7 @@ detectors:
 ```
 
 **Unit tests** — add `tests/test_my_detector.py` following the pattern in
-`tests/test_suid_check.py`:
+`tests/test_detectors.py`:
 
 - Mock all subprocess calls and filesystem access.
 - Test the "new item" path, the "removed item" path, and the "no change" path.
