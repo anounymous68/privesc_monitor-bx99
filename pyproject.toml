@@ -1,0 +1,6 @@
+[tool.pytest.ini_options]
+# Put the repository root on sys.path so `pytest -q` can import the
+# top-level packages (detectors, storage, alerts, dashboard) without needing
+# `python -m pytest` or an installed package.
+pythonpath = ["."]
+testpaths = ["tests"]
