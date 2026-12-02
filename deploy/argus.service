@@ -11,7 +11,7 @@
 
 [Unit]
 Description=ARGUS Linux Privilege Escalation Monitor
-Documentation=https://github.com/your-handle/argus
+Documentation=https://github.com/mostafatamime99/ARGUS_privesc_monitor
 After=network.target
 Wants=argus-watchdog.service
 
@@ -43,7 +43,17 @@ SyslogIdentifier=argus
 # These directives raise the bar; they do not provide absolute protection.
 # ------------------------------------------------------------------
 
+# Provision and own the runtime directories automatically:
+#   StateDirectory=argus → /var/lib/argus  (SQLite database)
+#   LogsDirectory=argus  → /var/log/argus  (rotating log files)
+# systemd creates these as argus:argus (mode 0750) on start and makes them
+# writable even while ProtectSystem=strict mounts the rest read-only.
+StateDirectory=argus
+LogsDirectory=argus
+
 # Make most of the filesystem read-only; allow writes only to runtime dirs.
+# StateDirectory/LogsDirectory already mark /var/lib/argus and /var/log/argus
+# read-write; these are listed explicitly so the policy is self-documenting.
 ProtectSystem=strict
 ReadWritePaths=/var/lib/argus /var/log/argus
 ReadOnlyPaths=/opt/argus

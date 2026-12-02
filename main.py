@@ -80,26 +80,43 @@ def setup_logging(config: dict[str, Any], *, verbose: bool = False) -> None:
     log_file = Path(log_cfg.get("file", "logs/privesc_monitor.log"))
     if not log_file.is_absolute():
         log_file = Path(__file__).resolve().parent / log_file
-    log_file.parent.mkdir(parents=True, exist_ok=True)
 
     max_bytes = int(log_cfg.get("max_bytes", 1_048_576))
     backup_count = int(log_cfg.get("backup_count", 5))
-    file_handler = RotatingFileHandler(
-        log_file,
-        maxBytes=max_bytes,
-        backupCount=backup_count,
-        encoding="utf-8",
-    )
-    file_handler.setFormatter(fmt)
-    file_handler.setLevel(level)
-    root.addHandler(file_handler)
+
+    # The console handler is already attached, so if the log directory is not
+    # writable we log an error and keep running with console/journal logging
+    # only rather than crashing the daemon on startup.
+    file_logging_ok = True
+    try:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            log_file,
+            maxBytes=max_bytes,
+            backupCount=backup_count,
+            encoding="utf-8",
+        )
+        file_handler.setFormatter(fmt)
+        file_handler.setLevel(level)
+        root.addHandler(file_handler)
+    except OSError as exc:
+        file_logging_ok = False
+        logger.error(
+            "Cannot open main log file %s: %s — continuing with "
+            "console/journal logging only",
+            log_file,
+            exc,
+        )
 
     channel_paths = setup_channel_logging(
         config,
         level=level,
         project_root=Path(__file__).resolve().parent,
     )
-    logger.info("Logging to %s (level=%s)", log_file, level_name)
+    if file_logging_ok:
+        logger.info("Logging to %s (level=%s)", log_file, level_name)
+    else:
+        logger.info("Logging to console/journal only (level=%s)", level_name)
     for channel, path in channel_paths.items():
         logger.info("Channel log [%s] → %s", channel, path)
 

@@ -4,7 +4,10 @@
 
 daemon:
   scan_interval_seconds: 60
-  db_path: privesc_monitor.db
+  # Absolute path recommended for production. Under systemd this directory is
+  # provisioned by StateDirectory=argus (see deploy/argus.service). A relative
+  # path is resolved against the project root, which the unit mounts read-only.
+  db_path: /var/lib/argus/privesc_monitor.db
   # Stamped on every alert and Telegram message. Empty uses the machine hostname.
   hostname: ""
   # Re-check the SQLite hash chain while the daemon is running. 0 disables.
@@ -122,7 +125,11 @@ dashboard:
 
 logging:
   level: INFO
-  file: logs/privesc_monitor.log
+  # Absolute path recommended for production. Under systemd this directory is
+  # provisioned by LogsDirectory=argus (see deploy/argus.service). If the log
+  # directory is not writable, ARGUS logs an error and continues with
+  # console/journal logging instead of crashing.
+  file: /var/log/argus/privesc_monitor.log
   max_bytes: 1048576
   backup_count: 5
   # Also echo themed channel lines to the console (stderr).
@@ -130,11 +137,11 @@ logging:
   # Separate themed logs — detectors vs CVE/exploit scanner vs DB integrity.
   channels:
     detectors:
-      file: logs/detectors.log
+      file: /var/log/argus/detectors.log
       theme: DETECTOR
     exploit:
-      file: logs/exploit.log
+      file: /var/log/argus/exploit.log
       theme: EXPLOIT
     db:
-      file: logs/db.log
+      file: /var/log/argus/db.log
       theme: DB

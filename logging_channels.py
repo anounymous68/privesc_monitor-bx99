@@ -101,6 +101,22 @@ def _attach_rotating(
         logger.addHandler(console)
 
 
+def _attach_console_only(
+    logger: logging.Logger,
+    *,
+    theme: str,
+    level: int,
+) -> None:
+    """Fallback handler set used when the channel's log file is unwritable."""
+    logger.handlers.clear()
+    logger.setLevel(level)
+    logger.propagate = False
+    console = logging.StreamHandler(sys.stderr)
+    console.setFormatter(_theme_formatter(theme))
+    console.setLevel(level)
+    logger.addHandler(console)
+
+
 def setup_channel_logging(
     config: dict[str, Any],
     *,
@@ -135,21 +151,34 @@ def setup_channel_logging(
             file_raw = ch_cfg
         else:
             file_raw = str(ch_cfg.get("file") or default_file)
-        path = _resolve_path(file_raw, project_root=root)
         theme = str(ch_cfg.get("theme") if isinstance(ch_cfg, dict) else "") or CHANNEL_THEME[channel]
         logger_name = f"argus.{channel}"
         lg = logging.getLogger(logger_name)
-        _attach_rotating(
-            lg,
-            path=path,
-            theme=theme,
-            level=level,
-            max_bytes=max_bytes,
-            backup_count=backup_count,
-            also_console=also_console,
-        )
-        _CHANNEL_LOGGERS[channel] = lg
-        paths[channel] = path
+        # If the log directory is not writable, fall back to console-only for
+        # this channel and keep running rather than crashing the daemon.
+        try:
+            path = _resolve_path(file_raw, project_root=root)
+            _attach_rotating(
+                lg,
+                path=path,
+                theme=theme,
+                level=level,
+                max_bytes=max_bytes,
+                backup_count=backup_count,
+                also_console=also_console,
+            )
+            _CHANNEL_LOGGERS[channel] = lg
+            paths[channel] = path
+        except OSError as exc:
+            _attach_console_only(lg, theme=theme, level=level)
+            _CHANNEL_LOGGERS[channel] = lg
+            logging.getLogger("privesc_monitor").error(
+                "Cannot open channel log %s (%s): %s — using "
+                "console/journal logging only for this channel",
+                channel,
+                file_raw,
+                exc,
+            )
 
     return paths
 

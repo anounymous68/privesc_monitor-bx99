@@ -22,7 +22,7 @@
 
 [Unit]
 Description=ARGUS Watchdog — monitors the main ARGUS daemon process
-Documentation=https://github.com/your-handle/argus
+Documentation=https://github.com/mostafatamime99/ARGUS_privesc_monitor
 After=network.target
 # Intentionally NOT After=argus.service — start independently.
 

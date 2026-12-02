@@ -130,9 +130,10 @@ watches continuously and alerts the moment system state changes.
   outbound Telegram calls; safe for initial testing on production hosts
 - **Rotating log file** — configurable size and backup count; always-on,
   independent of Telegram availability
-- **Themed channel logs** — detectors write to `logs/detectors.log`, the CVE /
-  exploit scanner (`version_scanner`) to `logs/exploit.log`, and SQLite
-  integrity events to `logs/db.log`, each with a distinct log theme label
+- **Themed channel logs** — detectors write to `/var/log/argus/detectors.log`,
+  the CVE / exploit scanner (`version_scanner`) to `/var/log/argus/exploit.log`,
+  and SQLite integrity events to `/var/log/argus/db.log`, each with a distinct
+  log theme label
 
 ---
 
@@ -186,9 +187,9 @@ watches continuously and alerts the moment system state changes.
                │               │   chain_hash, written_at)   │
                │               └─────────────────────────────┘
                │
-               ├──► logs/detectors.log  (DETECTOR theme)
-               ├──► logs/exploit.log    (EXPLOIT theme — version_scanner)
-               └──► logs/db.log         (DB theme — integrity events)
+               ├──► /var/log/argus/detectors.log  (DETECTOR theme)
+               ├──► /var/log/argus/exploit.log    (EXPLOIT theme — version_scanner)
+               └──► /var/log/argus/db.log         (DB theme — integrity events)
                ▼
 ┌──────────────────────────┐    ┌─────────────────────────────┐
 │  alerts/telegram_bot.py  │───►│  telegram_outbox table      │
@@ -231,8 +232,8 @@ communicates with Telegram directly via `urllib.request`.
 ## Installation
 
 ```bash
-git clone https://github.com/your-handle/argus.git
-cd argus
+git clone https://github.com/mostafatamime99/ARGUS_privesc_monitor.git
+cd ARGUS_privesc_monitor
 python3 -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
@@ -259,8 +260,21 @@ Copy the example config and fill in your values:
 cp config.example.yaml config.yaml
 ```
 
+For a **production systemd install**, the config lives at
+`/etc/argus/config.yaml` (mode `0640 root:argus`) — see
+[deploy/INSTALL.md](deploy/INSTALL.md) and the
+[Production Checklist](#production-checklist).
+
 > **Never commit `config.yaml`** — it holds your Telegram bot token.
 > The file is listed in `.gitignore`. Only `config.example.yaml` is tracked.
+
+> **Paths:** the shipped defaults use absolute paths that match the systemd
+> layout — the SQLite database at `/var/lib/argus/privesc_monitor.db` and logs
+> under `/var/log/argus/` (both provisioned by `StateDirectory`/`LogsDirectory`
+> in `deploy/argus.service`). For a quick **non-root local test**, point
+> `daemon.db_path` and the `logging.*` paths at a writable directory you own
+> (e.g. `./privesc_monitor.db` and `./logs/`) so you are not writing to
+> system directories.
 
 ### Telegram Setup
 
@@ -280,7 +294,7 @@ cp config.example.yaml config.yaml
 | Key | Default | Description |
 |---|---|---|
 | `daemon.scan_interval_seconds` | `60` | Polling interval for SUID/capability scans |
-| `daemon.db_path` | `privesc_monitor.db` | SQLite file location |
+| `daemon.db_path` | `/var/lib/argus/privesc_monitor.db` | SQLite file location (relative paths resolve inside the read-only project dir — use absolute) |
 | `daemon.hostname` | `""` | Stamped on every alert and Telegram message; empty uses the machine hostname |
 | `daemon.integrity_check_seconds` | `300` | Re-verify the hash chain while running; `0` disables |
 | `telegram.enabled` | `false` | Set `true` to activate Telegram alerts |
@@ -299,12 +313,12 @@ cp config.example.yaml config.yaml
 | `dashboard.port` | `8420` | Dashboard listen port |
 | `dashboard.username` | `admin` | HTTP Basic Auth username |
 | `dashboard.password_hash` | `""` | bcrypt hash of dashboard password (see [Enable](#enable)) |
-| `logging.file` | `logs/privesc_monitor.log` | Main rotating daemon log |
+| `logging.file` | `/var/log/argus/privesc_monitor.log` | Main rotating daemon log (unwritable dir → error logged, console/journal logging continues) |
 | `logging.max_bytes` | `1048576` | Max log file size before rotation (1 MB default) |
 | `logging.backup_count` | `5` | Number of rotated log files to keep |
-| `logging.channels.detectors.file` | `logs/detectors.log` | Themed log for SUID/sudoers/cron/capability/audit findings |
-| `logging.channels.exploit.file` | `logs/exploit.log` | Themed log for `version_scanner` CVE/EDB matches |
-| `logging.channels.db.file` | `logs/db.log` | Themed log for integrity-chain / storage events |
+| `logging.channels.detectors.file` | `/var/log/argus/detectors.log` | Themed log for SUID/sudoers/cron/capability/audit findings |
+| `logging.channels.exploit.file` | `/var/log/argus/exploit.log` | Themed log for `version_scanner` CVE/EDB matches |
+| `logging.channels.db.file` | `/var/log/argus/db.log` | Themed log for integrity-chain / storage events |
 
 ---
 
@@ -548,32 +562,38 @@ adapt package names for RHEL/Fedora.
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin argus
 
 # 2. Install ARGUS into a fixed path
-sudo git clone https://github.com/your-handle/argus.git /opt/argus
+sudo git clone https://github.com/mostafatamime99/ARGUS_privesc_monitor.git /opt/argus
 cd /opt/argus
 sudo python3 -m venv .venv
 sudo .venv/bin/pip install -r requirements.txt
 
-# 3. Configure
-sudo cp config.example.yaml config.yaml
-sudo nano config.yaml          # fill in telegram.bot_token, chat_id, scan_paths
-
-# 4. Set ownership — argus user reads code, cannot write
+# 3. Set ownership — argus user reads code, cannot write
 sudo chown -R root:argus /opt/argus
 sudo chmod -R o-rwx /opt/argus
-sudo chmod g+rX /opt/argus
+sudo chmod -R g+rX /opt/argus
 
-# 5. Install systemd units
+# 4. Configure (config lives in /etc/argus, NOT /opt/argus)
+sudo install -d -o root -g argus -m 0750 /etc/argus
+sudo cp config.example.yaml /etc/argus/config.yaml
+sudo chown root:argus /etc/argus/config.yaml
+sudo chmod 0640 /etc/argus/config.yaml
+sudo nano /etc/argus/config.yaml       # fill in telegram.bot_token, chat_id, scan_paths
+
+# 5. Configure the watchdog credentials (code reads /etc/argus/watchdog.json)
+sudo cp deploy/watchdog-config.example.json /etc/argus/watchdog.json
+sudo chown root:argus /etc/argus/watchdog.json
+sudo chmod 0640 /etc/argus/watchdog.json
+sudo nano /etc/argus/watchdog.json     # fill in bot_token, chat_id
+
+# 6. Install systemd units
 sudo cp deploy/argus.service /etc/systemd/system/
 sudo cp deploy/argus-watchdog.service /etc/systemd/system/
 
-# 6. Edit unit files to match your install path if it differs from /opt/argus
+# 7. Edit unit files to match your install path if it differs from /opt/argus
 sudo nano /etc/systemd/system/argus.service
 
-# 7. Configure the watchdog credentials
-sudo cp deploy/watchdog-config.example.json /etc/argus-watchdog.json
-sudo nano /etc/argus-watchdog.json            # fill in bot_token, chat_id
-
-# 8. Enable and start both units
+# 8. Enable and start both units (StateDirectory/LogsDirectory create
+#    /var/lib/argus and /var/log/argus automatically, owned by argus)
 sudo systemctl daemon-reload
 sudo systemctl enable --now argus.service
 sudo systemctl enable --now argus-watchdog.service
@@ -581,8 +601,12 @@ sudo systemctl enable --now argus-watchdog.service
 # 9. Verify
 sudo systemctl status argus.service
 sudo systemctl status argus-watchdog.service
+ls -ld /var/lib/argus /var/log/argus
 sudo journalctl -u argus.service -f
 ```
+
+> Full step-by-step instructions, directory/ownership table, and uninstall
+> steps are in [deploy/INSTALL.md](deploy/INSTALL.md).
 
 Expected output from `systemctl status argus.service` on a healthy deployment:
 
@@ -600,11 +624,11 @@ within a few seconds of the first start.
 Follow this workflow to commission ARGUS on a new host without alert fatigue:
 
 1. **Dry-run first** — run the daemon with `--dry-run` for at least one full
-   scan cycle. Inspect the SQLite database (`privesc_monitor.db`) and log file
+   scan cycle. Inspect the SQLite database (`/var/lib/argus/privesc_monitor.db`) and log file
    to understand the existing state of the host:
    ```bash
-   python main.py --dry-run -c config.yaml -v
-   sqlite3 privesc_monitor.db "SELECT detector_name, count(*) FROM baselines GROUP BY 1;"
+   sudo -u argus /opt/argus/.venv/bin/python /opt/argus/main.py --dry-run -c /etc/argus/config.yaml -v
+   sudo sqlite3 /var/lib/argus/privesc_monitor.db "SELECT detector_name, count(*) FROM baselines GROUP BY 1;"
    ```
 
 2. **Review baseline findings** — check the `alerts` table for any detections
@@ -634,9 +658,9 @@ main daemon log. Each line is tagged with a fixed theme label so you can
 
 | Channel | Default file | Theme | Contents |
 |---|---|---|---|
-| `detectors` | `logs/detectors.log` | `DETECTOR` | SUID, sudoers, cron, capability, audit findings |
-| `exploit` | `logs/exploit.log` | `EXPLOIT` | `version_scanner` CVE / EDB advisory matches |
-| `db` | `logs/db.log` | `DB` | Integrity-chain OK / FAILED / recovered |
+| `detectors` | `/var/log/argus/detectors.log` | `DETECTOR` | SUID, sudoers, cron, capability, audit findings |
+| `exploit` | `/var/log/argus/exploit.log` | `EXPLOIT` | `version_scanner` CVE / EDB advisory matches |
+| `db` | `/var/log/argus/db.log` | `DB` | Integrity-chain OK / FAILED / recovered |
 
 Example lines:
 
@@ -673,7 +697,7 @@ For long-running deployments, consider periodically archiving and truncating the
 chain — restart the daemon to rebuild from the new baseline:
 
 ```bash
-sqlite3 privesc_monitor.db "DELETE FROM integrity_chain; DELETE FROM alerts WHERE timestamp < date('now','-90 days');"
+sudo sqlite3 /var/lib/argus/privesc_monitor.db "DELETE FROM integrity_chain; DELETE FROM alerts WHERE timestamp < date('now','-90 days');"
 sudo systemctl restart argus.service   # rebuilds chain from scratch on start
 ```
 
@@ -694,7 +718,7 @@ tampering or restart alert):
 
 2. **Check when it appeared** — query the alerts table:
    ```bash
-   sqlite3 privesc_monitor.db \
+   sudo sqlite3 /var/lib/argus/privesc_monitor.db \
      "SELECT timestamp, message FROM alerts WHERE severity='CRITICAL' ORDER BY id DESC LIMIT 10;"
    ```
 
@@ -737,11 +761,11 @@ ARGUS.
 
 **First three checks:**
 
-1. **Verify file modification time** — check when `privesc_monitor.db` was
+1. **Verify file modification time** — check when `/var/lib/argus/privesc_monitor.db` was
    last written:
    ```bash
-   stat privesc_monitor.db
-   ls -lah privesc_monitor.db
+   stat /var/lib/argus/privesc_monitor.db
+   ls -lah /var/lib/argus/privesc_monitor.db
    ```
    An unexpected modification timestamp during a period when ARGUS was not
    running is a strong indicator of external editing.
@@ -749,7 +773,7 @@ ARGUS.
 2. **Check for deleted rows** — compare the alert count with `integrity_chain`
    row count; they should match:
    ```bash
-   sqlite3 privesc_monitor.db \
+   sudo sqlite3 /var/lib/argus/privesc_monitor.db \
      "SELECT (SELECT count(*) FROM alerts) AS alerts,
              (SELECT count(*) FROM integrity_chain) AS chain_rows;"
    ```
@@ -759,8 +783,8 @@ ARGUS.
 3. **Check for concurrent writes** — confirm no other process has the database
    open for writing:
    ```bash
-   lsof privesc_monitor.db
-   fuser privesc_monitor.db
+   sudo lsof /var/lib/argus/privesc_monitor.db
+   sudo fuser /var/lib/argus/privesc_monitor.db
    ```
 
 If tampering is confirmed, treat the database as potentially compromised,
@@ -805,7 +829,7 @@ Common causes:
 sudo systemctl stop argus.service
 
 # 2. Back up the database
-sudo cp /opt/argus/privesc_monitor.db /opt/argus/privesc_monitor.db.bak-$(date +%Y%m%d)
+sudo cp /var/lib/argus/privesc_monitor.db /var/lib/argus/privesc_monitor.db.bak-$(date +%Y%m%d)
 
 # 3. Pull the new version
 cd /opt/argus
@@ -815,8 +839,8 @@ sudo git pull origin main
 sudo .venv/bin/pip install -r requirements.txt
 
 # 5. Review config changes
-diff config.example.yaml config.yaml
-# Add any new keys introduced in config.example.yaml to config.yaml
+diff config.example.yaml /etc/argus/config.yaml
+# Add any new keys introduced in config.example.yaml to /etc/argus/config.yaml
 
 # 6. Restart
 sudo systemctl start argus.service
@@ -891,7 +915,7 @@ SQLite and the log file. Payloads that were not accepted by Telegram are kept
 in the `telegram_outbox` table and retried by `deferred_flush_loop` (every
 15 seconds) and again after a daemon restart via `recover_unsent()`.
 
-For environments where Telegram downtime is a concern, monitor `privesc_monitor.db`
+For environments where Telegram downtime is a concern, monitor `/var/lib/argus/privesc_monitor.db`
 and the log file directly, or add an out-of-band health-check on a separate
 host. Slack/webhook alert backends are on the roadmap.
 
